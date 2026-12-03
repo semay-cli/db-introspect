@@ -19,9 +19,9 @@ Set the Keycloak certificate URL, exact token issuer, and client ID in `.env`. S
 
 ```env
 KEYCLOAK_ENABLED=true
-KEYCLOAK_CERTIFICATE_URL=https://keycloak.example.com/realms/onePlatformDev/protocol/openid-connect/certs
-KEYCLOAK_ISSUER=https://keycloak.example.com/realms/onePlatformDev
-KEYCLOAK_CLIENT_ID=one_platform_user_management
+KEYCLOAK_CERTIFICATE_URL=https://keycloak.example.com/realms/realmName/protocol/openid-connect/certs
+KEYCLOAK_ISSUER=https://keycloak.example.com/realms/realmName
+KEYCLOAK_CLIENT_ID=realm_client_id
 # Optional: require a realm or client role on every request.
 # KEYCLOAK_REQUIRED_ROLE=platform-user
 ```
