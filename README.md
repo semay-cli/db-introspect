@@ -4,6 +4,12 @@ This service uses Go, Fiber v3, and a dynamic GraphQL schema to inspect and quer
 
 ## Run
 
+Copy the sample configuration and replace `replace_me` with the database password:
+
+```bash
+cp .env.example .env
+```
+
 ```bash
 export DB_DRIVER=postgres
 export DB_PASSWORD='set-this-from-your-secret-manager'
