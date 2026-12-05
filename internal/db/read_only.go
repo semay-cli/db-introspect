@@ -16,6 +16,19 @@ type Database struct {
 	Dialect Dialect
 }
 
+// NewFromSQL wraps an already-configured database/sql pool. The caller owns
+// the pool and remains responsible for closing it.
+func NewFromSQL(sqlDB *sql.DB, driver string) (*Database, error) {
+	if sqlDB == nil {
+		return nil, fmt.Errorf("database pool is nil")
+	}
+	dialect, err := NewDialect(driver)
+	if err != nil {
+		return nil, err
+	}
+	return &Database{sqlDB: sqlDB, Dialect: dialect}, nil
+}
+
 func New(driver, dsn string, maxOpen, maxIdle int, lifetime, idleTime time.Duration) (*Database, error) {
 	dialect, err := NewDialect(driver)
 	if err != nil {

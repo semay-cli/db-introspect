@@ -3,6 +3,8 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -53,7 +55,21 @@ func New(database *db.Database, api *graphqlapi.API, config Config) *Server {
 
 func (s *Server) App() *fiber.App { return s.app }
 
-func (s *Server) Listen() error { return s.app.Listen(":" + s.config.Address) }
+func (s *Server) Listen() error { return s.app.Listen(normalizeListenAddress(s.config.Address)) }
+
+func normalizeListenAddress(address string) string {
+	address = strings.TrimSpace(address)
+	if address == "" {
+		return ":8080"
+	}
+	if strings.HasPrefix(address, ":") || strings.Contains(address, ":") {
+		return address
+	}
+	if _, err := strconv.Atoi(address); err == nil {
+		return ":" + address
+	}
+	return address
+}
 
 func (s *Server) health(c fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

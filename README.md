@@ -17,6 +17,39 @@ export DB_DSN="host=localhost user=bushu password=${DB_PASSWORD} dbname=blue_loc
 go run ./cmd/server
 ```
 
+## Use as a Go package
+
+Another Go service can embed the same read-only GraphQL server:
+
+```bash
+go get github.com/semay-cli/db-introspect
+```
+
+```go
+package main
+
+import (
+	"log"
+
+	dbintrospect "github.com/semay-cli/db-introspect"
+)
+
+func main() {
+	config, err := dbintrospect.LoadConfig() // loads .env and environment variables
+	if err != nil {
+		log.Fatal(err)
+	}
+	service, err := dbintrospect.New(config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer service.Close()
+	log.Fatal(service.Listen())
+}
+```
+
+For a host application that already owns a configured `*sql.DB` pool, use `NewWithSQLDB(config, pool)`. The pool remains caller-owned; this package still applies read-only transaction and SQL safeguards.
+
 The service automatically loads a `.env` file from its working directory for local development. Already-exported environment variables take precedence. Useful configuration includes `HTTP_ADDR` (default `:8080`), `APP_ENV` (default `development`), `DB_QUERY_TIMEOUT` (default `10s`), `INTROSPECTION_TTL` (default `60s`), `MAX_PAGE_SIZE` (default `1000`), and `ENABLE_GRAPHIQL` (default `true`). GraphiQL is only registered outside production at `/graphiql`. Health is available at `/health`.
 
 ## Keycloak / OAuth2 bearer-token protection

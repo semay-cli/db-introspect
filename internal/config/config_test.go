@@ -31,7 +31,7 @@ func TestLoadReadsDotEnv(t *testing.T) {
 			}
 		})
 	}
-	if err := os.WriteFile(filepath.Join(temporaryDirectory, ".env"), []byte("DB_DRIVER=sqlite3\nDB_DSN=./test.db\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(temporaryDirectory, ".env"), []byte("DB_DRIVER=sqlite3\nDB_DSN=./test.db\nKEYCLOAK_CERTIFICATE_URL=https://keycloak.example.test/certs\nKEYCLOAK_ENABLED=false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -41,5 +41,8 @@ func TestLoadReadsDotEnv(t *testing.T) {
 	}
 	if loaded.DBDriver != "sqlite3" || loaded.DBDSN != "./test.db" {
 		t.Fatalf(".env values were not loaded: driver=%q dsn=%q", loaded.DBDriver, loaded.DBDSN)
+	}
+	if loaded.KeycloakEnabled {
+		t.Fatal("KEYCLOAK_ENABLED=false should disable authentication even when a certificate URL is configured")
 	}
 }
