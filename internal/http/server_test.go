@@ -36,7 +36,7 @@ func TestHTTPIntegrationRoutes(t *testing.T) {
 	})
 
 	t.Run("graphql", func(t *testing.T) {
-		body := `{"query":"{ schemas { name tables { name kind } } }"}`
+		body := `{"query":"{ schemas(schema: \"main\") { name tables { name kind } } }"}`
 		response := request(t, server.App(), http.MethodPost, "/graphql", body, "application/json")
 		if response.status != http.StatusOK {
 			t.Fatalf("expected 200, got %d: %s", response.status, response.body)

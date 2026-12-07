@@ -85,6 +85,7 @@ func New(database *db.Database, metadata *introspect.Service, maxPageSize int) (
 
 	queryType := graphql.NewObject(graphql.ObjectConfig{Name: "Query", Fields: graphql.Fields{
 		"schemas": &graphql.Field{Type: graphql.NewNonNull(graphql.NewList(graphql.NewNonNull(schemaType))), Args: graphql.FieldConfigArgument{
+			"schema":  &graphql.ArgumentConfig{Type: graphql.String},
 			"refresh": &graphql.ArgumentConfig{Type: graphql.Boolean},
 		}, Resolve: api.resolveSchemas},
 		"table": &graphql.Field{Type: tableType, Args: graphql.FieldConfigArgument{
@@ -113,7 +114,15 @@ func New(database *db.Database, metadata *introspect.Service, maxPageSize int) (
 func (a *API) Schema() graphql.Schema { return a.schema }
 
 func (a *API) resolveSchemas(p graphql.ResolveParams) (interface{}, error) {
+	schemaName, _ := p.Args["schema"].(string)
 	refresh, _ := p.Args["refresh"].(bool)
+	if schemaName != "" {
+		schema, err := a.metadata.Schema(p.Context, schemaName, refresh)
+		if err != nil {
+			return nil, err
+		}
+		return []db.SchemaMetadata{*schema}, nil
+	}
 	snapshot, err := a.metadata.Snapshot(p.Context, refresh)
 	if err != nil {
 		return nil, fmt.Errorf("database introspection failed: %w", err)
@@ -124,21 +133,17 @@ func (a *API) resolveSchemas(p graphql.ResolveParams) (interface{}, error) {
 func (a *API) resolveTable(p graphql.ResolveParams) (interface{}, error) {
 	schema, _ := p.Args["schema"].(string)
 	name, _ := p.Args["name"].(string)
-	snapshot, err := a.metadata.Snapshot(p.Context, false)
+	table, err := a.metadata.Table(p.Context, schema, name, false)
 	if err != nil {
-		return nil, fmt.Errorf("database introspection failed: %w", err)
+		return nil, err
 	}
-	return snapshot.FindTable(schema, name)
+	return table, nil
 }
 
 func (a *API) resolveRows(p graphql.ResolveParams) (interface{}, error) {
 	schemaName, _ := p.Args["schema"].(string)
 	tableName, _ := p.Args["table"].(string)
-	snapshot, err := a.metadata.Snapshot(p.Context, false)
-	if err != nil {
-		return nil, fmt.Errorf("database introspection failed: %w", err)
-	}
-	table, err := snapshot.FindTable(schemaName, tableName)
+	table, err := a.metadata.Table(p.Context, schemaName, tableName, false)
 	if err != nil {
 		return nil, err
 	}

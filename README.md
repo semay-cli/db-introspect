@@ -88,6 +88,17 @@ query {
 }
 ```
 
+Inspect only one schema to avoid scanning the full database catalog:
+
+```graphql
+query {
+  schemas(schema: "public") {
+    name
+    tables { name kind }
+  }
+}
+```
+
 Inspect a table, including column metadata and foreign keys:
 
 ```graphql
@@ -143,6 +154,15 @@ curl -X POST http://localhost:9500/graphql \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   --data-raw '{"query":"query { schemas(refresh: true) { name tables { name kind } } }"}'
+```
+
+List one schema with curl:
+
+```bash
+curl -X POST http://localhost:9500/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-raw '{"query":"query { schemas(schema: \"public\") { name tables { name kind } } }"}'
 ```
 
 Inspect table columns and foreign keys:
