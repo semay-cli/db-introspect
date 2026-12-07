@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,10 +132,8 @@ func (v *Verifier) Middleware() fiber.Handler {
 }
 
 func hasClient(token jwt.Token, clientID string) bool {
-	for _, audience := range token.Audience() {
-		if audience == clientID {
-			return true
-		}
+	if slices.Contains(token.Audience(), clientID) {
+		return true
 	}
 	value, ok := token.Get("azp")
 	return ok && value == clientID
@@ -147,13 +146,13 @@ func keycloakRoles(token jwt.Token, clientID string) []string {
 }
 
 func claimStringSlice(token jwt.Token, path ...string) []string {
-	var current interface{} = token
+	var current any = token
 	for _, key := range path {
 		if nested, ok := current.(jwt.Token); ok {
 			current, _ = nested.Get(key)
 			continue
 		}
-		object, ok := current.(map[string]interface{})
+		object, ok := current.(map[string]any)
 		if !ok {
 			return nil
 		}
@@ -162,7 +161,7 @@ func claimStringSlice(token jwt.Token, path ...string) []string {
 	if values, ok := current.([]string); ok {
 		return values
 	}
-	values, ok := current.([]interface{})
+	values, ok := current.([]any)
 	if !ok {
 		return nil
 	}
@@ -182,10 +181,5 @@ func stringClaim(token jwt.Token, name string) string {
 }
 
 func contains(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, target)
 }

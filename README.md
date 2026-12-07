@@ -123,6 +123,60 @@ query {
 
 `/graphql` accepts a normal GraphQL JSON POST body such as `{"query":"{ schemas { name } }"}`. There is intentionally no mutation root and no raw-SQL field. Identifiers are checked against the cached live catalog, values are parameterized, and every generated statement is checked by the read-only SQL guard.
 
+## curl and Postman examples
+
+The examples below use port `9500`. Change it if `HTTP_ADDR` is configured differently. Set `TOKEN` when Keycloak protection is enabled; otherwise remove the `Authorization` header.
+
+List schemas and tables:
+
+```bash
+curl -X POST http://localhost:9500/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-raw '{"query":"query { schemas { name tables { name kind } } }"}'
+```
+
+Refresh the cached schema metadata:
+
+```bash
+curl -X POST http://localhost:9500/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-raw '{"query":"query { schemas(refresh: true) { name tables { name kind } } }"}'
+```
+
+Inspect table columns and foreign keys:
+
+```bash
+curl -X POST http://localhost:9500/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-raw '{"query":"query { table(schema: \"public\", name: \"users\") { schema name kind columns { name dataType nullable primaryKey ordinal } foreignKeys { columnName referencedSchema referencedTable referencedColumn } } }"}'
+```
+
+Query filtered, sorted, paginated rows:
+
+```bash
+curl -X POST http://localhost:9500/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-raw '{"query":"query { rows(schema: \"public\", table: \"users\", columns: [\"id\", \"email\", \"created_at\"], filters: [{column: \"email\", operator: LIKE, value: \"%@example.com\"}], orderBy: [{column: \"created_at\", direction: DESC}], limit: 20, offset: 0) { columns { name dataType nullable } rows { fields { name dataType isNull value } } returned limit offset hasMore } }"}'
+```
+
+### Postman
+
+Create a `POST` request to `http://localhost:9500/graphql` with:
+
+- Header: `Content-Type: application/json`
+- Header when enabled: `Authorization: Bearer <ACCESS_TOKEN>`
+- Body: `raw` → `JSON`
+
+```json
+{
+  "query": "query { schemas { name tables { name kind } } }"
+}
+```
+
 ## Read-only defense in depth
 
 Every operation runs through a dedicated `database/sql` connection and `sql.TxOptions{ReadOnly:true}` transaction. PostgreSQL sets both session and transaction read-only flags, MySQL sets the session transaction mode, and SQLite enables `PRAGMA query_only`. The generated SQL uses quoted, catalog-validated identifiers and parameters. The SQL guard rejects non-read statement classes and multi-statement input. For strongest isolation, use a database role that has only `CONNECT`, `USAGE`, and `SELECT` privileges.
