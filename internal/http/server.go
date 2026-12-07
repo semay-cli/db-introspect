@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ type Config struct {
 	BodyLimit      int
 	EnableGraphiQL bool
 	Auth           *auth.Verifier
+	Logger         *slog.Logger
 }
 
 type Server struct {
@@ -28,6 +30,7 @@ type Server struct {
 	database *db.Database
 	api      *graphqlapi.API
 	config   Config
+	logger   *slog.Logger
 }
 
 type graphQLRequest struct {
@@ -38,7 +41,12 @@ type graphQLRequest struct {
 
 func New(database *db.Database, api *graphqlapi.API, config Config) *Server {
 	app := fiber.New(fiber.Config{BodyLimit: config.BodyLimit})
-	server := &Server{app: app, database: database, api: api, config: config}
+	logger := config.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	server := &Server{app: app, database: database, api: api, config: config, logger: logger}
+	app.Use(server.requestLogger)
 	if config.Auth != nil {
 		app.Use(config.Auth.Middleware())
 	}
@@ -56,6 +64,24 @@ func New(database *db.Database, api *graphqlapi.API, config Config) *Server {
 func (s *Server) App() *fiber.App { return s.app }
 
 func (s *Server) Listen() error { return s.app.Listen(normalizeListenAddress(s.config.Address)) }
+
+func (s *Server) requestLogger(c fiber.Ctx) error {
+	started := time.Now()
+	err := c.Next()
+	attributes := []any{
+		"method", c.Method(),
+		"path", c.Path(),
+		"status", c.Response().StatusCode(),
+		"duration_ms", time.Since(started).Milliseconds(),
+	}
+	if err != nil {
+		attributes = append(attributes, "error", err)
+		s.logger.Error("http request failed", attributes...)
+		return err
+	}
+	s.logger.Info("http request", attributes...)
+	return nil
+}
 
 func normalizeListenAddress(address string) string {
 	address = strings.TrimSpace(address)
@@ -75,6 +101,7 @@ func (s *Server) health(c fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := s.database.Ping(ctx); err != nil {
+		s.logger.Error("health check failed", "error", err)
 		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"status": "unhealthy", "error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"status": "ok"})
@@ -83,16 +110,22 @@ func (s *Server) health(c fiber.Ctx) error {
 func (s *Server) graphql(c fiber.Ctx) error {
 	var request graphQLRequest
 	if err := json.Unmarshal(c.Body(), &request); err != nil {
+		s.logger.Warn("invalid GraphQL request body", "error", err)
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"errors": []fiber.Map{{"message": "invalid GraphQL request body"}}})
 	}
 	if request.Query == "" {
+		s.logger.Warn("GraphQL request missing query")
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"errors": []fiber.Map{{"message": "GraphQL query is required"}}})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), s.config.QueryTimeout)
 	defer cancel()
 	result := graphql.Do(graphql.Params{Schema: s.api.Schema(), RequestString: request.Query, VariableValues: request.Variables, OperationName: request.OperationName, Context: ctx})
 	if result == nil {
+		s.logger.Error("GraphQL execution returned no result")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"errors": []fiber.Map{{"message": "GraphQL execution returned no result"}}})
+	}
+	if len(result.Errors) > 0 {
+		s.logger.Warn("GraphQL request returned errors", "error_count", len(result.Errors), "first_error", result.Errors[0].Message, "operation", request.OperationName)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSONCharsetUTF8)
 	return c.Status(fiber.StatusOK).JSON(result)

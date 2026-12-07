@@ -50,7 +50,9 @@ func main() {
 
 For a host application that already owns a configured `*sql.DB` pool, use `NewWithSQLDB(config, pool)`. The pool remains caller-owned; this package still applies read-only transaction and SQL safeguards.
 
-The service automatically loads a `.env` file from its working directory for local development. Already-exported environment variables take precedence. Useful configuration includes `HTTP_ADDR` (default `:8080`), `APP_ENV` (default `development`), `DB_QUERY_TIMEOUT` (default `10s`), `INTROSPECTION_TTL` (default `60s`), `MAX_PAGE_SIZE` (default `1000`), and `ENABLE_GRAPHIQL` (default `true`). GraphiQL is only registered outside production at `/graphiql`. Health is available at `/health`.
+An embedding application can provide its own `*slog.Logger` through `config.Logger`; when it is omitted, the package creates a structured logger that writes to stdout.
+
+The service automatically loads a `.env` file from its working directory for local development. Already-exported environment variables take precedence. Useful configuration includes `HTTP_ADDR` (default `:8080`), `APP_ENV` (default `development`), `LOG_LEVEL` (default `info`), `LOG_FORMAT` (`text` or `json`, default `text`), `DB_QUERY_TIMEOUT` (default `10s`), `INTROSPECTION_TTL` (default `60s`), `MAX_PAGE_SIZE` (default `1000`), and `ENABLE_GRAPHIQL` (default `true`). Logs are written to stdout and include startup, HTTP request, GraphQL, authentication, and health-check diagnostics. Request bodies and Authorization headers—including bearer tokens—are not logged, and DSNs are not emitted as log fields. GraphiQL is only registered outside production at `/graphiql`. Health is available at `/health`.
 
 ## Keycloak / OAuth2 bearer-token protection
 

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -13,6 +14,9 @@ import (
 // Config contains process configuration. DSNs should be supplied through a
 // secret manager or environment, never committed to source control.
 type Config struct {
+	Logger                    *slog.Logger
+	LogLevel                  string
+	LogFormat                 string
 	Address                   string
 	Environment               string
 	DBDriver                  string
@@ -52,6 +56,8 @@ func Load() (Config, error) {
 		keycloakEnabled = true
 	}
 	c := Config{
+		LogLevel:                  env("LOG_LEVEL", "info"),
+		LogFormat:                 env("LOG_FORMAT", "text"),
 		Address:                   env("HTTP_ADDR", ":8080"),
 		Environment:               strings.ToLower(env("APP_ENV", "development")),
 		DBDriver:                  strings.ToLower(env("DB_DRIVER", "postgres")),

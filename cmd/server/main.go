@@ -1,20 +1,34 @@
 package main
 
 import (
-	"log"
+	"log/slog"
+	"os"
 
 	dbintrospect "github.com/semay-cli/db-introspect"
+	"github.com/semay-cli/db-introspect/internal/logging"
 )
 
 func main() {
-	service, err := dbintrospect.NewFromEnv()
+	config, err := dbintrospect.LoadConfig()
 	if err != nil {
-		log.Fatalf("initialize db-introspect: %v", err)
+		logging.New(os.Getenv("LOG_LEVEL"), os.Getenv("LOG_FORMAT"), os.Stdout).Error("failed to load configuration", "error", err)
+		os.Exit(1)
+	}
+	logger := logging.New(config.LogLevel, config.LogFormat, os.Stdout)
+	config.Logger = logger
+	if err := run(config, logger); err != nil {
+		logger.Error("db-introspect stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(config dbintrospect.Config, logger *slog.Logger) error {
+	service, err := dbintrospect.New(config)
+	if err != nil {
+		return err
 	}
 	defer service.Close()
 
-	log.Println("read-only database introspection service started")
-	if err := service.Listen(); err != nil {
-		log.Fatalf("server stopped: %v", err)
-	}
+	logger.Info("read-only database introspection service started")
+	return service.Listen()
 }

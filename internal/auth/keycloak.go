@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 )
 
 type Config struct {
+	Logger            *slog.Logger
 	JWKSURL           string
 	Issuer            string
 	ClientID          string
@@ -28,6 +30,7 @@ type Verifier struct {
 	issuer       string
 	clientID     string
 	requiredRole string
+	logger       *slog.Logger
 	cancel       context.CancelFunc
 }
 
@@ -42,6 +45,10 @@ type Principal struct {
 }
 
 func New(config Config) (*Verifier, error) {
+	logger := config.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	if strings.TrimSpace(config.JWKSURL) == "" || strings.TrimSpace(config.Issuer) == "" || strings.TrimSpace(config.ClientID) == "" {
 		return nil, fmt.Errorf("Keycloak JWKS URL, issuer, and client ID are required")
 	}
@@ -64,7 +71,7 @@ func New(config Config) (*Verifier, error) {
 	}
 	return &Verifier{
 		keys: cache, keysURL: config.JWKSURL, issuer: strings.TrimRight(config.Issuer, "/"),
-		clientID: config.ClientID, requiredRole: config.RequiredRole, cancel: cancel,
+		clientID: config.ClientID, requiredRole: config.RequiredRole, logger: logger, cancel: cancel,
 	}, nil
 }
 
@@ -108,6 +115,10 @@ func (v *Verifier) Verify(ctx context.Context, rawToken string) (*Principal, err
 }
 
 func (v *Verifier) Middleware() fiber.Handler {
+	logger := v.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return func(c fiber.Ctx) error {
 		// Keep liveness/readiness probes available to the orchestrator. All
 		// application routes, including GraphQL and GraphiQL, require a token.
@@ -116,6 +127,7 @@ func (v *Verifier) Middleware() fiber.Handler {
 		}
 		parts := strings.Fields(c.Get("Authorization"))
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			logger.Warn("authentication failed", "reason", "missing_or_malformed_bearer_token", "path", c.Path())
 			c.Set("WWW-Authenticate", `Bearer realm="db-introspect"`)
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "missing or invalid bearer token"})
 		}
@@ -123,6 +135,7 @@ func (v *Verifier) Middleware() fiber.Handler {
 		defer cancel()
 		principal, err := v.Verify(verifyContext, parts[1])
 		if err != nil {
+			logger.Warn("authentication failed", "reason", "invalid_bearer_token", "path", c.Path(), "error", err)
 			c.Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid bearer token"})
 		}

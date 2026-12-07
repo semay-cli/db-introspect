@@ -10,6 +10,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
+	"os"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -19,6 +21,7 @@ import (
 	graphqlapi "github.com/semay-cli/db-introspect/internal/graphql"
 	httpserver "github.com/semay-cli/db-introspect/internal/http"
 	"github.com/semay-cli/db-introspect/internal/introspect"
+	"github.com/semay-cli/db-introspect/internal/logging"
 )
 
 // Config is the service configuration. Use LoadConfig to read the .env file
@@ -29,6 +32,8 @@ type Config = internalconfig.Config
 // DBDSN before passing it to New, or use LoadConfig to read .env.
 func DefaultConfig() Config {
 	return Config{
+		LogLevel:            "info",
+		LogFormat:           "text",
 		Address:             ":8080",
 		Environment:         "development",
 		DBDriver:            "postgres",
@@ -55,6 +60,7 @@ type Service struct {
 	server        *httpserver.Server
 	database      *db.Database
 	authenticator *auth.Verifier
+	logger        *slog.Logger
 	closeDatabase bool
 }
 
@@ -96,15 +102,23 @@ func NewWithSQLDB(config Config, sqlDB *sql.DB) (*Service, error) {
 }
 
 func newService(config Config, database *db.Database, closeDatabase bool) (*Service, error) {
+	logger := config.Logger
+	if logger == nil {
+		logger = logging.New(config.LogLevel, config.LogFormat, os.Stdout)
+	}
+	logger.Debug("initializing read-only database introspection service", "driver", config.DBDriver)
+
 	pingContext, cancel := context.WithTimeout(context.Background(), config.QueryTimeout)
 	defer cancel()
 	if err := database.Ping(pingContext); err != nil {
+		logger.Error("database health check failed during startup", "error", err)
 		return nil, fmt.Errorf("database is unavailable: %w", err)
 	}
 
 	metadata := introspect.NewService(database, config.IntrospectionTTL)
 	api, err := graphqlapi.New(database, metadata, config.MaxPageSize)
 	if err != nil {
+		logger.Error("GraphQL initialization failed", "error", err)
 		return nil, fmt.Errorf("initialize GraphQL: %w", err)
 	}
 
@@ -117,12 +131,14 @@ func newService(config Config, database *db.Database, closeDatabase bool) (*Serv
 			RequiredRole:      config.KeycloakRequiredRole,
 			RefreshWindow:     config.KeycloakJWKSRefresh,
 			AllowInsecureHTTP: config.KeycloakAllowInsecureHTTP,
+			Logger:            logger,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("initialize Keycloak authentication: %w", err)
 		}
 		keyContext, keyCancel := context.WithTimeout(context.Background(), config.QueryTimeout)
 		if err := verifier.Warm(keyContext); err != nil {
+			logger.Error("Keycloak signing-key warmup failed", "error", err)
 			keyCancel()
 			verifier.Close()
 			return nil, fmt.Errorf("load Keycloak signing keys: %w", err)
@@ -132,9 +148,10 @@ func newService(config Config, database *db.Database, closeDatabase bool) (*Serv
 
 	server := httpserver.New(database, api, httpserver.Config{
 		Address: config.Address, Environment: config.Environment, QueryTimeout: config.QueryTimeout,
-		BodyLimit: config.GraphQLBodyLimit, EnableGraphiQL: config.EnableGraphiQL, Auth: verifier,
+		BodyLimit: config.GraphQLBodyLimit, EnableGraphiQL: config.EnableGraphiQL, Auth: verifier, Logger: logger,
 	})
-	return &Service{app: server.App(), server: server, database: database, authenticator: verifier, closeDatabase: closeDatabase}, nil
+	logger.Info("read-only database introspection service initialized", "driver", config.DBDriver, "address", config.Address, "environment", config.Environment, "keycloak_enabled", config.KeycloakEnabled)
+	return &Service{app: server.App(), server: server, database: database, authenticator: verifier, logger: logger, closeDatabase: closeDatabase}, nil
 }
 
 // App returns the underlying Fiber application for embedding, custom routes,
@@ -151,9 +168,15 @@ func (s *Service) Close() error {
 		return nil
 	}
 	if s.authenticator != nil {
+		if s.logger != nil {
+			s.logger.Debug("closing Keycloak verifier")
+		}
 		s.authenticator.Close()
 	}
 	if s.closeDatabase && s.database != nil {
+		if s.logger != nil {
+			s.logger.Debug("closing database pool")
+		}
 		return s.database.Close()
 	}
 	return nil
